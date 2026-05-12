@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>资源血缘全景 | 完整边标签 + OPEX/CAPEX总节点</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script type="text/javascript" src="https://unpkg.com/vis-network@9.1.2/dist/vis-network.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #f0f4f9;
+            color: #1e293b;
+            padding: 1.5rem;
+        }
+        .container { max-width: 1600px; margin: 0 auto; }
+        .hero { margin-bottom: 1.2rem; }
+        .hero h1 { font-weight: 700; font-size: 1.8rem; background: linear-gradient(135deg, #1e3c72, #2563eb); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .hero p { color: #475569; border-left: 4px solid #3b82f6; padding-left: 1rem; margin-top: 0.3rem; }
+
+        .card { background: white; border-radius: 1.5rem; box-shadow: 0 8px 20px rgba(0,0,0,0.03), 0 2px 6px rgba(0,0,0,0.05); margin-bottom: 1.8rem; overflow: hidden; }
+        .card-header { background: #f8fafc; padding: 0.8rem 1.5rem; border-bottom: 1px solid #e2e8f0; font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .card-body { padding: 1.2rem 1.5rem; }
+
+        .button-bar { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem; align-items: center; }
+        .filter-btn { background: white; border: 1px solid #cbd5e1; padding: 0.4rem 1rem; border-radius: 40px; font-weight: 500; font-size: 0.8rem; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; }
+        .filter-btn i { font-size: 0.8rem; }
+        .filter-btn:hover { background: #eef2ff; border-color: #3b82f6; }
+        .filter-btn.active { background: #2563eb; border-color: #2563eb; color: white; }
+        .reset-btn { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+        .reset-btn:hover { background: #e2e8f0; }
+
+        #knowledgeGraph { width: 100%; height: 720px; background: #ffffff; border-radius: 1rem; border: 1px solid #e2e8f0; }
+        .graph-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.5rem; padding: 0.4rem 1rem; background: #f1f5f9; border-radius: 1rem; font-size: 0.7rem; align-items: center; }
+        .legend-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; }
+        .level-note { background: #fef9e6; border-radius: 12px; padding: 0.2rem 0.6rem; margin-left: 0.5rem; font-size: 0.7rem; }
+
+        .lineage-panel { background: #fefce8; border-left: 5px solid #eab308; padding: 1rem; border-radius: 1rem; margin-top: 1rem; font-size: 0.85rem; line-height: 1.5; max-height: 280px; overflow-y: auto; }
+        .lineage-panel strong { color: #b45309; }
+        .empty-lineage { color: #6c757d; font-style: italic; }
+
+        .excel-table-wrapper { overflow-x: auto; max-height: 400px; border: 1px solid #e2e8f0; border-radius: 1rem; background: white; }
+        .excel-table { width: 100%; border-collapse: collapse; font-size: 0.7rem; font-family: monospace; }
+        .excel-table th, .excel-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+        .excel-table th { background: #f1f5f9; font-weight: 600; position: sticky; top: 0; }
+        .excel-table tr:hover { background: #fef9c3; }
+        .download-btn { background: #10b981; color: white; border: none; border-radius: 40px; padding: 0.3rem 1rem; font-size: 0.75rem; cursor: pointer; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+        .download-btn:hover { background: #059669; }
+        footer { text-align: center; margin-top: 1.5rem; font-size: 0.7rem; color: #5b6e8c; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="hero">
+        <h1><i class="fas fa-project-diagram"></i> 资源血缘全景 | 完整边标签 + OPEX/CAPEX总节点</h1>
+        <p>电力 · 面积 · 机柜位 · 机柜数 · 比率 · 剩余 · OPEX总 · CAPEX总 | 所有分子/分母/减法/映射/驱动关系均已标注 | 点击节点自动清除旧高亮</p>
+    </div>
+
+    <!-- 按钮栏 -->
+    <div class="card">
+        <div class="card-header">
+            <i class="fas fa-filter"></i> 维度筛选
+            <div class="button-bar" style="margin-bottom:0; margin-left:auto;">
+                <button class="filter-btn" data-dim="power"><i class="fas fa-bolt"></i> 电力</button>
+                <button class="filter-btn" data-dim="area"><i class="fas fa-vector-square"></i> 面积</button>
+                <button class="filter-btn" data-dim="cab_pos"><i class="fas fa-server"></i> 机柜位</button>
+                <button class="filter-btn" data-dim="cab_cnt"><i class="fas fa-cubes"></i> 机柜数</button>
+                <button class="filter-btn" data-dim="cost_all"><i class="fas fa-coins"></i> 成本(整体)</button>
+                <button class="filter-btn" data-dim="opex_total"><i class="fas fa-charging-station"></i> OPEX总</button>
+                <button class="filter-btn" data-dim="capex_total"><i class="fas fa-hard-hat"></i> CAPEX总</button>
+                <button class="filter-btn reset-btn" data-dim="reset"><i class="fas fa-undo-alt"></i> 重置高亮</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="knowledgeGraph"></div>
+            <div class="graph-legend">
+                <span><span class="legend-dot" style="background:#3b82f6;"></span> 一级上游(蓝)</span>
+                <span><span class="legend-dot" style="background:#22c55e;"></span> 一级下游(绿)</span>
+                <span><span class="legend-dot" style="background:#93c5fd;"></span> 二级上游(浅蓝)</span>
+                <span><span class="legend-dot" style="background:#86efac;"></span> 二级下游(浅绿)</span>
+                <span><span class="legend-dot" style="background:#f97316;"></span> 当前选中(橙)</span>
+                <span><span class="legend-dot" style="background:#9ca3af;"></span> 灰色: 无关子项</span>
+                <span class="level-note"><i class="fas fa-info-circle"></i> 边上文字: 分子/分母/减法/映射/SUM/驱动/替换等</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 血缘详情面板 -->
+    <div class="card">
+        <div class="card-header"><i class="fas fa-info-circle"></i> 节点血缘详情（点击任意节点）</div>
+        <div class="card-body">
+            <div id="lineageText" class="lineage-panel">
+                <span class="empty-lineage">👉 点击左侧图谱中的任意指标节点，将展示一级/二级上游、一级/二级下游链条及定义。</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 传导链条底表 -->
+    <div class="card">
+        <div class="card-header">
+            <i class="fas fa-table"></i> 📊 传导链条底表（所有血缘关系）
+            <button id="downloadExcelBtn" class="download-btn"><i class="fas fa-file-excel"></i> 导出Excel</button>
+        </div>
+        <div class="card-body">
+            <div class="excel-table-wrapper">
+                <table class="excel-table" id="lineageTable">
+                    <thead>
+                        <tr><th>源指标</th><th>目标指标</th><th>关系类型</th><th>公式/说明</th><th>一级上游→指标→一级下游</th><th>二级上游→一级上游→指标→一级下游→二级下游</th></tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <footer>所有边标签完整: 分子、分母、被减数、减数、等于、映射、SUM、替换、升级、驱动 | 新增OPEX总节点和CAPEX总节点</footer>
+</div>
+
+<script>
+    // ======================= 1. 完整节点定义 =======================
+    const nodesData = [
+        // 电力主链路
+        { id: "plan_power", label: "规划电力", category: "power", group: "power", def: "IT可用电力", formula: "规划机柜位 × 单机柜设计功率" },
+        { id: "market_power", label: "可售电力", category: "power", group: "power", def: "可用于签约的总电力", formula: "= 规划电力" },
+        { id: "contract_power", label: "合约电力", category: "power", group: "power", def: "已售合约电力", formula: "合约机柜位 × 单机柜设计功率" },
+        { id: "online_contract_power", label: "已上电合约电力", category: "power", group: "power", def: "投产电力", formula: "SUM(已上电机柜的合约值)" },
+        { id: "actual_power", label: "实际电力", category: "power", group: "power", def: "BMS抓取实时负载", formula: "Σ(实际运行机柜位 × 实时功率)" },
+        { id: "construction_power", label: "在建电力", category: "power", group: "power" },
+        { id: "pre_sale_power", label: "预售电力", category: "power", group: "power" },
+        { id: "reserve_power", label: "预留电力", category: "power", group: "power" },
+        { id: "lock_power", label: "锁定电力", category: "power", group: "power" },
+        // 剩余电力
+        { id: "remain_contract_power", label: "合约剩余电力", category: "remain", group: "ratio_remain", formula: "规划电力 - 合约电力" },
+        { id: "remain_actual_power", label: "实际剩余电力", category: "remain", group: "ratio_remain", formula: "合约电力 - 实际电力" },
+        { id: "remain_available_power", label: "剩余可用电力", category: "remain", group: "ratio_remain", formula: "规划电力 - 实际电力" },
+        // 面积
+        { id: "plan_area", label: "规划面积", category: "area", group: "area", def: "净机房面积", formula: "规划机柜位 × 单机柜标准面积" },
+        { id: "contract_area", label: "合约面积", category: "area", group: "area", formula: "合约机柜位 × (规划面积/规划机柜位)" },
+        { id: "entry_area", label: "进场面积", category: "area", group: "area" },
+        { id: "online_area", label: "上电面积", category: "area", group: "area" },
+        { id: "construction_area", label: "在建面积", category: "area", group: "area" },
+        { id: "pre_sale_area", label: "预售面积", category: "area", group: "area" },
+        { id: "remain_area", label: "合约剩余面积", category: "remain", group: "ratio_remain", formula: "规划面积 - 合约面积" },
+        // 机柜位
+        { id: "plan_cab", label: "规划机柜位", category: "cab_pos", group: "cab_pos" },
+        { id: "contract_cab", label: "合约机柜位", category: "cab_pos", group: "cab_pos" },
+        { id: "entry_cab", label: "进场机柜位", category: "cab_pos", group: "cab_pos" },
+        { id: "online_cab", label: "上电机柜位", category: "cab_pos", group: "cab_pos" },
+        { id: "construction_cab", label: "在建机柜位", category: "cab_pos", group: "cab_pos" },
+        { id: "pre_sale_cab", label: "预售机柜位", category: "cab_pos", group: "cab_pos" },
+        { id: "remain_cab", label: "合约剩余机柜位", category: "remain", group: "ratio_remain", formula: "规划机柜位 - 合约机柜位" },
+        // 机柜数
+        { id: "plan_cab_cnt", label: "规划机柜数", category: "cab_cnt", group: "cab_cnt" },
+        { id: "contract_cab_cnt", label: "合约机柜数", category: "cab_cnt", group: "cab_cnt" },
+        { id: "entry_cab_cnt", label: "进场机柜数", category: "cab_cnt", group: "cab_cnt" },
+        { id: "online_cab_cnt", label: "上电机柜数", category: "cab_cnt", group: "cab_cnt" },
+        { id: "pre_sale_cab_cnt", label: "预售机柜数", category: "cab_cnt", group: "cab_cnt" },
+        // 比率指标
+        { id: "sig_power", label: "签约率(电力)", category: "ratio", group: "ratio_remain" },
+        { id: "sig_area", label: "签约率(面积)", category: "ratio", group: "ratio_remain" },
+        { id: "sig_cab", label: "签约率(机柜)", category: "ratio", group: "ratio_remain" },
+        { id: "pre_power", label: "预售率(电力)", category: "ratio", group: "ratio_remain" },
+        { id: "pre_area", label: "预售率(面积)", category: "ratio", group: "ratio_remain" },
+        { id: "pre_cab", label: "预售率(机柜)", category: "ratio", group: "ratio_remain" },
+        { id: "online_rate_plan", label: "上电率(规划)", category: "ratio", group: "ratio_remain" },
+        { id: "online_rate_contract", label: "上电率(合约)", category: "ratio", group: "ratio_remain" },
+        { id: "it_load_plan", label: "IT负载率(规划)", category: "ratio", group: "ratio_remain" },
+        { id: "it_load_contract", label: "IT负载率(合约)", category: "ratio", group: "ratio_remain" },
+        { id: "it_load_online", label: "IT负载率(上电)", category: "ratio", group: "ratio_remain" },
+        { id: "pue", label: "PUE", category: "ratio", group: "ratio_remain", formula: "总用电量/IT用电量" },
+        // OPEX 子项
+        { id: "opex_human", label: "人力成本", category: "cost_opex", group: "cost_opex", def: "Pure人力", formula: "Σ(岗位人数×人均成本×月数)" },
+        { id: "opex_maintain", label: "维护成本", category: "cost_opex", group: "cost_opex", def: "备件+工具+工时" },
+        { id: "opex_property", label: "物业成本", category: "cost_opex", group: "cost_opex", def: "物业面积×单价×月数" },
+        { id: "power_cost_it", label: "Power Cost(IT)", category: "cost_opex", group: "cost_opex", def: "IT设备电费", formula: "IT用电量 × 电价" },
+        { id: "power_cost_fac", label: "Power Cost(设施)", category: "cost_opex", group: "cost_opex", def: "固定容量费+可变电度费" },
+        { id: "allocation_insurance", label: "保险(Alloc)", category: "cost_opex", group: "cost_opex" },
+        { id: "allocation_outer_power", label: "外电/电试", category: "cost_opex", group: "cost_opex" },
+        // CAPEX 子项
+        { id: "capex_replacement", label: "CAPEX设备替换", category: "cost_capex", group: "cost_capex" },
+        { id: "capex_upgrade", label: "CAPEX系统升级", category: "cost_capex", group: "cost_capex" },
+        { id: "capex_emergency", label: "应急维修资本化", category: "cost_capex", group: "cost_capex" },
+        // OPEX 总节点 和 CAPEX 总节点 (聚合)
+        { id: "opex_total", label: "OPEX (运营成本)", category: "opex_total", group: "cost_aggregate", def: "所有运营成本子项之和", isAggregate: true },
+        { id: "capex_total", label: "CAPEX (资本开支)", category: "capex_total", group: "cost_aggregate", def: "所有资本开支子项之和", isAggregate: true },
+        // 灰色节点: 无关子指标
+        { id: "opex_misc", label: "杂费/T&E/宿舍", category: "cost_gray", group: "cost_gray", gray: true },
+        { id: "opex_its", label: "ITS", category: "cost_gray", group: "cost_gray", gray: true },
+        { id: "opex_rental", label: "Rental", category: "cost_gray", group: "cost_gray", gray: true },
+        // 辅助: 总用电量, IT用电量
+        { id: "total_elec", label: "总用电量(kwh)", category: "cost_opex", group: "cost_opex" },
+        { id: "it_elec", label: "IT用电量(kwh)", category: "cost_opex", group: "cost_opex" }
+    ];
+
+    // ======================= 2. 边定义（所有标签完整） =======================
+    const edgesData = [
+        // 电力主干 (等于, 流向)
+        { from: "plan_power", to: "market_power", label: "等于", rel: "等价" },
+        { from: "market_power", to: "contract_power", label: "流向", rel: "流向" },
+        { from: "contract_power", to: "online_contract_power", label: "流向", rel: "流向" },
+        { from: "online_contract_power", to: "actual_power", label: "流向", rel: "流向" },
+        { from: "plan_power", to: "construction_power", label: "在建分流", rel: "流向" },
+        { from: "construction_power", to: "pre_sale_power", label: "预售", rel: "流向" },
+        { from: "contract_power", to: "reserve_power", label: "预留分支", rel: "并行" },
+        { from: "contract_power", to: "lock_power", label: "锁定分支", rel: "并行" },
+        // 剩余减法 (被减数/减数)
+        { from: "plan_power", to: "remain_contract_power", label: "被减数", rel: "减法", dashes: true },
+        { from: "contract_power", to: "remain_contract_power", label: "减数", rel: "减法", dashes: true },
+        { from: "contract_power", to: "remain_actual_power", label: "被减数", dashes: true },
+        { from: "actual_power", to: "remain_actual_power", label: "减数", dashes: true },
+        { from: "plan_power", to: "remain_available_power", label: "被减数", dashes: true },
+        { from: "actual_power", to: "remain_available_power", label: "减数", dashes: true },
+        // 面积
+        { from: "plan_area", to: "contract_area", label: "流向" },
+        { from: "contract_area", to: "entry_area", label: "流向" },
+        { from: "entry_area", to: "online_area", label: "流向" },
+        { from: "construction_area", to: "pre_sale_area", label: "流向" },
+        { from: "plan_area", to: "remain_area", label: "被减数", dashes: true },
+        { from: "contract_area", to: "remain_area", label: "减数", dashes: true },
+        // 机柜位
+        { from: "plan_cab", to: "contract_cab", label: "流向" },
+        { from: "contract_cab", to: "entry_cab", label: "流向" },
+        { from: "entry_cab", to: "online_cab", label: "流向" },
+        { from: "construction_cab", to: "pre_sale_cab", label: "流向" },
+        { from: "plan_cab", to: "remain_cab", label: "被减数", dashes: true },
+        { from: "contract_cab", to: "remain_cab", label: "减数", dashes: true },
+        // 机柜数
+        { from: "plan_cab_cnt", to: "contract_cab_cnt", label: "流向" },
+        { from: "contract_cab_cnt", to: "entry_cab_cnt", label: "流向" },
+        { from: "entry_cab_cnt", to: "online_cab_cnt", label: "流向" },
+        { from: "contract_cab_cnt", to: "pre_sale_cab_cnt", label: "流向" },
+        // 机柜数 ↔ 机柜位映射 (映射)
+        { from: "contract_cab_cnt", to: "contract_cab", label: "映射", dashes: true },
+        { from: "entry_cab_cnt", to: "entry_cab", label: "映射", dashes: true },
+        { from: "online_cab_cnt", to: "online_cab", label: "映射", dashes: true },
+        { from: "pre_sale_cab_cnt", to: "pre_sale_cab", label: "映射", dashes: true },
+        
+        // 比率分子分母 (完整)
+        { from: "contract_power", to: "sig_power", label: "分子", rel: "分子", dashes: true },
+        { from: "plan_power", to: "sig_power", label: "分母", rel: "分母", dashes: true },
+        { from: "contract_area", to: "sig_area", label: "分子", dashes: true },
+        { from: "plan_area", to: "sig_area", label: "分母", dashes: true },
+        { from: "contract_cab", to: "sig_cab", label: "分子", dashes: true },
+        { from: "plan_cab", to: "sig_cab", label: "分母", dashes: true },
+        { from: "pre_sale_power", to: "pre_power", label: "分子", dashes: true },
+        { from: "construction_power", to: "pre_power", label: "分母", dashes: true },
+        { from: "pre_sale_area", to: "pre_area", label: "分子", dashes: true },
+        { from: "construction_area", to: "pre_area", label: "分母", dashes: true },
+        { from: "pre_sale_cab", to: "pre_cab", label: "分子", dashes: true },
+        { from: "construction_cab", to: "pre_cab", label: "分母", dashes: true },
+        { from: "online_cab", to: "online_rate_plan", label: "分子", dashes: true },
+        { from: "plan_cab", to: "online_rate_plan", label: "分母", dashes: true },
+        { from: "online_cab", to: "online_rate_contract", label: "分子", dashes: true },
+        { from: "contract_cab", to: "online_rate_contract", label: "分母", dashes: true },
+        { from: "actual_power", to: "it_load_plan", label: "分子", dashes: true },
+        { from: "plan_power", to: "it_load_plan", label: "分母", dashes: true },
+        { from: "actual_power", to: "it_load_contract", label: "分子", dashes: true },
+        { from: "contract_power", to: "it_load_contract", label: "分母", dashes: true },
+        { from: "actual_power", to: "it_load_online", label: "分子", dashes: true },
+        { from: "online_contract_power", to: "it_load_online", label: "分母", dashes: true },
+        { from: "total_elec", to: "pue", label: "分子", dashes: true },
+        { from: "it_elec", to: "pue", label: "分母", dashes: true },
+
+        // OPEX 子项 → OPEX 总 (求和)
+        { from: "opex_human", to: "opex_total", label: "加项", rel: "SUM" },
+        { from: "opex_maintain", to: "opex_total", label: "加项", rel: "SUM" },
+        { from: "opex_property", to: "opex_total", label: "加项", rel: "SUM" },
+        { from: "power_cost_it", to: "opex_total", label: "加项", rel: "SUM" },
+        { from: "power_cost_fac", to: "opex_total", label: "加项", rel: "SUM" },
+        { from: "allocation_insurance", to: "opex_total", label: "加项", rel: "SUM" },
+        { from: "allocation_outer_power", to: "opex_total", label: "加项", rel: "SUM" },
+        // CAPEX 子项 → CAPEX 总
+        { from: "capex_replacement", to: "capex_total", label: "加项", rel: "SUM" },
+        { from: "capex_upgrade", to: "capex_total", label: "加项", rel: "SUM" },
+        { from: "capex_emergency", to: "capex_total", label: "加项", rel: "SUM" },
+
+        // OPEX/CAPEX 驱动关系 (替换/升级/驱动)
+        { from: "contract_cab_cnt", to: "opex_human", label: "驱动", rel: "驱动" },
+        { from: "online_cab", to: "opex_maintain", label: "驱动", rel: "驱动" },
+        { from: "plan_area", to: "opex_property", label: "驱动", rel: "驱动" },
+        { from: "actual_power", to: "power_cost_it", label: "驱动", rel: "驱动" },
+        { from: "it_elec", to: "power_cost_it", label: "正比驱动", rel: "驱动" },
+        { from: "total_elec", to: "power_cost_fac", label: "驱动", rel: "驱动" },
+        { from: "plan_power", to: "power_cost_fac", label: "固定容量费", rel: "驱动" },
+        { from: "plan_cab", to: "allocation_insurance", label: "驱动", rel: "驱动" },
+        { from: "plan_power", to: "allocation_outer_power", label: "驱动", rel: "驱动" },
+        { from: "actual_power", to: "capex_replacement", label: "替换驱动", rel: "驱动" },
+        { from: "online_cab", to: "capex_upgrade", label: "升级驱动", rel: "驱动" },
+        { from: "online_cab_cnt", to: "capex_emergency", label: "维修驱动", rel: "驱动" }
+    ];
+
+    // 分组样式
+    const groupStyles = {
+        power: { shape: "box", color: { background: "#dbeafe", border: "#3b82f6" }, font: { color: "#1e3a8a" } },
+        area: { shape: "box", color: { background: "#dcfce7", border: "#10b981" }, font: { color: "#14532d" } },
+        cab_pos: { shape: "box", color: { background: "#ffedd5", border: "#f97316" }, font: { color: "#7c2d12" } },
+        cab_cnt: { shape: "box", color: { background: "#cffafe", border: "#06b6d4" }, font: { color: "#0e7490" } },
+        cost_opex: { shape: "ellipse", color: { background: "#f3e8ff", border: "#a855f7" }, font: { color: "#4c1d95" } },
+        cost_capex: { shape: "ellipse", color: { background: "#fce7f3", border: "#db2777" }, font: { color: "#9d174d" } },
+        ratio_remain: { shape: "diamond", color: { background: "#fef9c3", border: "#eab308" }, font: { color: "#854d0e" } },
+        cost_gray: { shape: "ellipse", color: { background: "#e5e7eb", border: "#9ca3af" }, font: { color: "#4b5563" } },
+        cost_aggregate: { shape: "box", color: { background: "#fed7aa", border: "#ea580c" }, font: { color: "#7c2d12", bold: true } }
+    };
+
+    // 创建图谱 (初始坐标聚类)
+    const finalNodes = nodesData.map(node => {
+        const style = groupStyles[node.group] || groupStyles.ratio_remain;
+        let x = 0, y = 0;
+        const g = node.group;
+        if(g === "power") { x = 100 + Math.random()*80; y = 80 + Math.random()*100; }
+        else if(g === "area") { x = 300 + Math.random()*80; y = 80 + Math.random()*100; }
+        else if(g === "cab_pos") { x = 520 + Math.random()*80; y = 80 + Math.random()*100; }
+        else if(g === "cab_cnt") { x = 740 + Math.random()*80; y = 80 + Math.random()*100; }
+        else if(g === "cost_opex" || g === "cost_capex") { x = 200 + Math.random()*200; y = 520 + Math.random()*100; }
+        else if(g === "cost_gray") { x = 750 + Math.random()*150; y = 520 + Math.random()*100; }
+        else if(g === "cost_aggregate") { x = 450 + Math.random()*100; y = 620 + Math.random()*80; }
+        else { x = 400 + Math.random()*150; y = 280 + Math.random()*100; }
+        return { ...node, ...style, x, y, fixed: false, physics: true };
+    });
+    const nodes = new vis.DataSet(finalNodes);
+    const edges = new vis.DataSet(edgesData);
+    const container = document.getElementById('knowledgeGraph');
+    const graphData = { nodes, edges };
+    const options = {
+        nodes: { margin: 8, widthConstraint: { minimum: 80, maximum: 140 }, font: { size: 11, face: "Inter" }, borderWidth: 1.5, shadow: true },
+        edges: { smooth: { type: "cubicBezier", roundness: 0.3 }, arrows: { to: { enabled: true, scaleFactor: 0.7 } }, font: { align: "top", size: 8, background: "#ffffffcc" }, color: { color: '#94a3b8' }, length: 130 },
+        physics: { enabled: true, stabilization: { iterations: 80 }, solver: "forceAtlas2Based" },
+        interaction: { hover: true, tooltipDelay: 150 },
+        groups: groupStyles
+    };
+    const network = new vis.Network(container, graphData, options);
+    network.once("stabilizationIterationsDone", () => { network.setOptions({ physics: false }); });
+
+    // ========== 辅助函数: 上下游层级 ==========
+    function getUpstreamDownstreamLevels(nodeId, maxLevel=2) {
+        const allEdges = edges.get();
+        const forward = new Map(), backward = new Map();
+        allEdges.forEach(edge => {
+            if(!forward.has(edge.from)) forward.set(edge.from, []);
+            forward.get(edge.from).push(edge.to);
+            if(!backward.has(edge.to)) backward.set(edge.to, []);
+            backward.get(edge.to).push(edge.from);
+        });
+        let downstream1 = new Set(), downstream2 = new Set();
+        let queueDown = [{id: nodeId, level:0}], visitedDown = new Set();
+        while(queueDown.length) {
+            let {id, level} = queueDown.shift();
+            if(level >= 1 && level <= 2) {
+                if(level === 1) downstream1.add(id);
+                if(level === 2) downstream2.add(id);
+            }
+            if(level >= maxLevel) continue;
+            (forward.get(id) || []).forEach(child => {
+                if(!visitedDown.has(child)) { visitedDown.add(child); queueDown.push({id: child, level: level+1}); }
+            });
+        }
+        let upstream1 = new Set(), upstream2 = new Set();
+        let queueUp = [{id: nodeId, level:0}], visitedUp = new Set();
+        while(queueUp.length) {
+            let {id, level} = queueUp.shift();
+            if(level >= 1 && level <= 2) {
+                if(level === 1) upstream1.add(id);
+                if(level === 2) upstream2.add(id);
+            }
+            if(level >= maxLevel) continue;
+            (backward.get(id) || []).forEach(parent => {
+                if(!visitedUp.has(parent)) { visitedUp.add(parent); queueUp.push({id: parent, level: level+1}); }
+            });
+        }
+        return { upstream1, upstream2, downstream1, downstream2 };
+    }
+
+    // 高亮节点 (先清除所有高亮，再对当前节点设置层级颜色)
+    function highlightWithLevels(selectedId) {
+        const allNodes = nodes.get();
+        const { upstream1, upstream2, downstream1, downstream2 } = getUpstreamDownstreamLevels(selectedId);
+        allNodes.forEach(node => {
+            let color;
+            if(node.id === selectedId) color = { background: "#f97316", border: "#ea580c" };
+            else if(upstream1.has(node.id)) color = { background: "#3b82f6", border: "#2563eb" };
+            else if(downstream1.has(node.id)) color = { background: "#22c55e", border: "#16a34a" };
+            else if(upstream2.has(node.id)) color = { background: "#93c5fd", border: "#60a5fa" };
+            else if(downstream2.has(node.id)) color = { background: "#86efac", border: "#4ade80" };
+            else color = { background: "#e2e8f0", border: "#cbd5e1" };
+            nodes.update({ id: node.id, color: color, font: { color: "#1f2937", size: 11, bold: (node.id === selectedId) } });
+        });
+        const allEdges = edges.get();
+        allEdges.forEach(edge => { edges.update({ id: edge.id, color: { color: "#94a3b8" }, width: 1.2 }); });
+        return { upstream1, upstream2, downstream1, downstream2 };
+    }
+
+    function resetAllHighlights() {
+        const allNodes = nodes.get();
+        allNodes.forEach(node => {
+            const style = groupStyles[node.group] || groupStyles.ratio_remain;
+            nodes.update({ id: node.id, color: style.color, font: { color: style.font?.color || "#1f2937", size: 11, bold: false } });
+        });
+        const allEdges = edges.get();
+        allEdges.forEach(edge => { edges.update({ id: edge.id, color: { color: "#94a3b8" }, width: 1.2 }); });
+        document.getElementById('lineageText').innerHTML = `<span class="empty-lineage">👉 已重置，点击任意节点查看层级血缘。</span>`;
+    }
+
+    function getFullLineageText(nodeId, upstream1, upstream2, downstream1, downstream2) {
+        const node = nodes.get(nodeId);
+        if(!node) return "";
+        const getLabel = id => nodes.get(id)?.label || id;
+        let text = `<strong>📌 ${node.label}</strong><br>`;
+        if(node.def) text += `📖 定义：${node.def}<br>`;
+        if(node.formula) text += `📐 公式：${node.formula}<br>`;
+        text += `<br><span style="background:#dbeafe;">🔗 一级上游 → 指标 → 一级下游</span><br>`;
+        text += `⬆️ 一级上游：${Array.from(upstream1).map(getLabel).join("、") || "无"}<br>`;
+        text += `⬇️ 一级下游：${Array.from(downstream1).map(getLabel).join("、") || "无"}<br>`;
+        text += `<br><span style="background:#e0f2fe;">🔄 二级上游 → 一级上游 → 指标 → 一级下游 → 二级下游</span><br>`;
+        text += `🔷 二级上游：${Array.from(upstream2).map(getLabel).join("、") || "无"}<br>`;
+        text += `🔵 一级上游：${Array.from(upstream1).map(getLabel).join("、") || "无"}<br>`;
+        text += `🟠 当前指标：${node.label}<br>`;
+        text += `🟢 一级下游：${Array.from(downstream1).map(getLabel).join("、") || "无"}<br>`;
+        text += `🟩 二级下游：${Array.from(downstream2).map(getLabel).join("、") || "无"}<br>`;
+        return text;
+    }
+
+    network.on("click", function(params) {
+        if(params.nodes.length) {
+            const nodeId = params.nodes[0];
+            const { upstream1, upstream2, downstream1, downstream2 } = highlightWithLevels(nodeId);
+            const lineageHtml = getFullLineageText(nodeId, upstream1, upstream2, downstream1, downstream2);
+            document.getElementById('lineageText').innerHTML = lineageHtml;
+        }
+    });
+
+    // 维度按钮高亮 (全链路橙色)
+    function getNodesByCategory(cat) {
+        const all = nodes.get();
+        if(cat === "power") return all.filter(n => n.category === "power").map(n=>n.id);
+        if(cat === "area") return all.filter(n => n.category === "area").map(n=>n.id);
+        if(cat === "cab_pos") return all.filter(n => n.category === "cab_pos").map(n=>n.id);
+        if(cat === "cab_cnt") return all.filter(n => n.category === "cab_cnt").map(n=>n.id);
+        if(cat === "cost_all") return all.filter(n => n.category === "cost_opex" || n.category === "cost_capex" || n.id === "opex_total" || n.id === "capex_total").map(n=>n.id);
+        if(cat === "opex_total") return ["opex_total"];
+        if(cat === "capex_total") return ["capex_total"];
+        return [];
+    }
+    function highlightFullChainBySeeds(seedIds) {
+        const allEdges = edges.get();
+        const adj = new Map();
+        allEdges.forEach(edge => {
+            if(!adj.has(edge.from)) adj.set(edge.from, new Set());
+            if(!adj.has(edge.to)) adj.set(edge.to, new Set());
+            adj.get(edge.from).add(edge.to);
+            adj.get(edge.to).add(edge.from);
+        });
+        const highlightNodes = new Set(seedIds);
+        const queue = [...seedIds];
+        const visited = new Set(seedIds);
+        while(queue.length) {
+            const curr = queue.shift();
+            (adj.get(curr) || new Set()).forEach(nb => {
+                if(!visited.has(nb)) { visited.add(nb); highlightNodes.add(nb); queue.push(nb); }
+            });
+        }
+        const allNodes = nodes.get();
+        allNodes.forEach(node => {
+            if(highlightNodes.has(node.id)) {
+                nodes.update({ id: node.id, color: { background: "#FFB347", border: "#f97316" }, font: { color: "#7c2d12", size: 12, bold: true } });
+            } else {
+                const style = groupStyles[node.group] || groupStyles.ratio_remain;
+                nodes.update({ id: node.id, color: style.color, font: { color: style.font?.color || "#1f2937", size: 11, bold: false } });
+            }
+        });
+    }
+    function resetButtonHighlight() { resetAllHighlights(); }
+    const btns = document.querySelectorAll('.filter-btn');
+    btns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const dim = btn.getAttribute('data-dim');
+            if(dim === "reset") { resetButtonHighlight(); btns.forEach(b => b.classList.remove('active')); return; }
+            btns.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const seeds = getNodesByCategory(dim);
+            if(seeds.length) highlightFullChainBySeeds(seeds);
+            else resetButtonHighlight();
+        });
+    });
+
+    // 构建底表
+    function buildLineageTable() {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = "";
+        const allNodesMap = new Map(nodes.get().map(n => [n.id, n.label]));
+        const allEdges = edges.get();
+        const nodeLevels = new Map();
+        nodes.get().forEach(node => {
+            nodeLevels.set(node.id, getUpstreamDownstreamLevels(node.id));
+        });
+        for(let edge of allEdges) {
+            const fromLabel = allNodesMap.get(edge.from) || edge.from;
+            const toLabel = allNodesMap.get(edge.to) || edge.to;
+            let relType = "流向";
+            if(edge.rel === "分子") relType = "分子(比率)";
+            else if(edge.rel === "分母") relType = "分母(比率)";
+            else if(edge.rel === "减法") relType = "减法剩余";
+            else if(edge.rel === "SUM") relType = "加项";
+            else if(edge.rel === "驱动") relType = "驱动";
+            else if(edge.label === "等于") relType = "等价";
+            else if(edge.label === "映射") relType = "映射";
+            const formula = edge.label || "";
+            const targetLevels = nodeLevels.get(edge.to) || { upstream1: new Set(), downstream1: new Set(), upstream2: new Set(), downstream2: new Set() };
+            const up1 = Array.from(targetLevels.upstream1).map(id => allNodesMap.get(id) || id).join(",");
+            const down1 = Array.from(targetLevels.downstream1).map(id => allNodesMap.get(id) || id).join(",");
+            const up2 = Array.from(targetLevels.upstream2).map(id => allNodesMap.get(id) || id).join(",");
+            const down2 = Array.from(targetLevels.downstream2).map(id => allNodesMap.get(id) || id).join(",");
+            const chain1 = `${up1} → ${toLabel} → ${down1}`;
+            const chain2 = `${up2} → ${up1} → ${toLabel} → ${down1} → ${down2}`;
+            tbody.insertAdjacentHTML('beforeend', `<tr><td>${fromLabel}</td><td>${toLabel}</td><td>${relType}</td><td>${formula}</td><td>${chain1}</td><td>${chain2}</td></tr>`);
+        }
+    }
+    buildLineageTable();
+
+    document.getElementById('downloadExcelBtn').addEventListener('click', () => {
+        const table = document.getElementById('lineageTable');
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.table_to_sheet(table, { raw: true });
+        XLSX.utils.book_append_sheet(wb, ws, "传导链条底表");
+        XLSX.writeFile(wb, `资源血缘传导链条_${new Date().toISOString().slice(0,19)}.xlsx`);
+    });
+    resetAllHighlights();
+</script>
+</body>
+</html>
